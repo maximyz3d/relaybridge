@@ -108,6 +108,25 @@ for (const provider of ['claude', 'openai']) {
   });
 }
 
+test('openai: Sol 6.2 xhigh requires a model-specific permit and settles on that permit', async (t) => {
+  const model = 'gpt-6.2-sol';
+  const env = await setup(t, 'openai', [ok('openai', { model, text: 'done' })]);
+  const request = { ...env.common({ model, effort: 'xhigh' }), prompt: 'review', route: { mode: 'oneshot' } };
+
+  await assert.rejects(env.dispatcher.runApiAgentOneShot(request), { code: 'prepaid_model_not_permitted' });
+  assert.equal(env.fake.requests.length, 0);
+
+  fs.writeFileSync(env.file, JSON.stringify(permitFor('openai', { models: [model] }, { pricing: { [model]: RATES } })));
+  const receipt = await env.dispatcher.runApiAgentOneShot(request);
+
+  assert.equal(receipt.exitCode, 0, JSON.stringify(receipt.route.api_agent));
+  assert.equal(env.fake.requests.length, 1);
+  assert.equal(env.fake.requests[0].body.model, model);
+  assert.deepEqual(env.fake.requests[0].body.reasoning, { effort: 'xhigh' });
+  assert.equal(receipt.route.funding.actual, 'authorized_prepaid');
+  assert.equal(receipt.route.funding.ledger.turns[0].disposition, 'settled');
+});
+
 test('openai: a provider funding error exhausts the ledger, so a later run sends nothing', async (t) => {
   const env = await setup(t, 'openai', (req) => ({ status: 429, json: { error: { type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'out' } } }));
   const first = await env.dispatcher.runApiAgentOneShot({ ...env.common(), prompt: 'x' });

@@ -63,6 +63,28 @@ atomically. It refuses to overwrite an unexpired permit unless `--replace` is
 given. It makes no network calls and is not reachable from the server, CLI or
 MCP. Revoke by setting `revokedAt` or deleting the file.
 
+## GPT-6.2 Sol on a supervised OpenAI sidecar
+
+To reproduce the supervised route on a new host, run the credit service on a
+separate loopback port with its own private configuration, capability and data
+directory. The workstation setup used port `8788` for credits and `8787` for
+subscriptions. Use one authoritative credit ledger and preserve its spend and
+holds during a cutover. Keep credentials, permits and dashboard records private.
+
+The owner-issued v2 permit needs `gpt-6.2-sol` in its allowed models and an
+owner-verified pricing entry for that exact ID. Select the OpenAI credit
+profile and its current revision. For the verified one-shot route, supply
+`kind: "codex"`, `model: "gpt-6.2-sol"`, `effort: "xhigh"`,
+`maxEffortOverride: true`, `dangerous: false`, and `requiresWorkspaceAccess: false`.
+Use the profile's exact `expectedAccountId`, an allowed `cwd`, and a prompt.
+In `funding`, supply `route: "authorized_prepaid"`, `fallback: "none"`,
+the `profileId` and `expectedProfileRevision`. See [the request contract](ACCOUNT-ROUTING.md#request-contract).
+
+Send the request to authenticated `POST /api/workspace/validate` first. Check
+the exact model, effort and funding decision, and confirm `model_invocation`
+is `false`. An owner-authorized `POST /api/oneshot` can spend permitted funds.
+The resulting receipt identifies the applied route and ledger settlement.
+
 ## Unified Claude fallback
 
 A unified run may list a Claude API entry with
