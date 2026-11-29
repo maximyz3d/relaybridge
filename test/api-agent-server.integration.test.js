@@ -317,7 +317,7 @@ test('the real server runs owner-authorized prepaid read-only for one OpenAI pro
 // native seat is positively exhausted, and returns to a recovered native seat at
 // the next segment boundary. The Codex seat is observed through a fake
 // app-server; the Claude seat through the statusline endpoint.
-test('a unified run uses opted-in prepaid only on proven exhaustion and returns to native at the next segment', { timeout: 180000, skip: process.platform === 'win32' && 'unified runs are unsupported on win32' }, async t => {
+test('a unified run uses opted-in prepaid only on proven exhaustion and returns to native at the next segment', { timeout: 180000, skip: process.platform !== 'linux' && `unified runs need the Linux directory barrier; unsupported on ${process.platform}` }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-prepaid-unified-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const files = { scriptFile: path.join(dir, 'script.json'), fetchLog: path.join(dir, 'fetch.jsonl'), egressLog: path.join(dir, 'egress.log') };
@@ -643,8 +643,9 @@ test('the real server runs owner-authorized promotional credit read-only for one
   writePermit(permit());
   const unified = record(await bridge.request('/api/unified-runs', { objective: 'Read the readme', cwd: ws,
     segments: [{ kind: 'claude', accountId: 'default', transport: 'native' }, { kind: 'claude', accountId: 'default', transport: 'api', fundingRoute: 'authorized_promotional' }] }));
-  // win32 refuses every unified run before validating segments (409 unified_run_platform_unsupported).
-  assert.equal(unified.status, process.platform === 'win32' ? 409 : 400, JSON.stringify(unified.body));
+  // Platforms without the Linux directory barrier (win32, darwin) refuse every
+  // unified run before validating segments (409 unified_run_platform_unsupported).
+  assert.equal(unified.status, process.platform !== 'linux' ? 409 : 400, JSON.stringify(unified.body));
   const before = fetches().length;
   const carried = record(await shot({ unifiedRun: { id: 'ur_forged', segment: 0 } }));
   assert.ok([400, 409].includes(carried.status), JSON.stringify(carried.body));

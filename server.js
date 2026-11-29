@@ -4444,7 +4444,13 @@ app.get('/api/diag', diagnosticRequestLimit, trackedHandler(async (req, res) => 
   const env = buildEnv();
   const kinds = Object.keys(cfg).filter((k) => !k.startsWith('_'));
   const pairs = await Promise.all(kinds.map(async (kind) => {
-    const entry = cfg[kind];
+    let entry = cfg[kind];
+    // Off Windows the PowerShell seat opens the platform shell (see
+    // createSessionFromKind), so diagnose that shell rather than reporting a
+    // missing powershell.exe for a terminal that works.
+    if (kind === 'powershell' && process.platform !== 'win32') {
+      try { entry = { ...entry, ...platform.platformShellEntry() }; } catch { /* no usable shell: keep the configured entry */ }
+    }
     if (entry.oneshot_adapter === 'openai_chat_api') return [kind, await probeHostedReadiness(kind, entry, controller.signal)];
     // Probe the transport that actually executes. These seats run over
     // localOllamaUrl() HTTP, but their configured probe shells out to the
