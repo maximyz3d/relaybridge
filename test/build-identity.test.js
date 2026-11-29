@@ -21,6 +21,11 @@ const { isolatedEnv } = require('./helpers/isolated-env');
 
 const ROOT = path.resolve(__dirname, '..');
 const posixOnly = process.platform === 'win32' ? test.skip : test;
+// util-linux setsid exists on Linux but not macOS; tests that wrap the real
+// binary need it, while start.sh itself falls back to tools/detach-session.cjs.
+const HOST_SETSID = process.platform === 'win32' ? ''
+  : spawnSync('sh', ['-c', 'command -v setsid'], { env: isolatedEnv(), encoding: 'utf8' }).stdout.trim();
+const setsidOnly = HOST_SETSID ? test : test.skip;
 const POSIX_MCP_INSTALL_LOCK = process.platform === 'win32'
   ? null
   : path.join('/tmp', `relaybridge-mcp-install-${process.getuid()}.lock`);
@@ -33,6 +38,7 @@ function write(file, content) {
 function copyStartPreflightFixture(root) {
   for (const file of [
     'start.sh',
+    'tools/detach-session.cjs',
     'tools/migrate-github-registry.cjs',
     'lib/github-tracker.js',
     'lib/platform.js',
@@ -407,7 +413,10 @@ posixOnly('installed build-info symlinks are rejected without reading or overwri
   assert.ok(!opens.includes(path.resolve(outside)));
 });
 
-posixOnly('source identity fails closed on a Git path that is not valid UTF-8', (t) => {
+// APFS (macOS) refuses to create a file whose name is not valid UTF-8 (EILSEQ),
+// so such a path cannot reach Git there; the check is exercised on Linux.
+const invalidUtf8NamesPossible = process.platform !== 'win32' && process.platform !== 'darwin' ? test : test.skip;
+invalidUtf8NamesPossible('source identity fails closed on a Git path that is not valid UTF-8', (t) => {
   const root = makeSourceRepo(t);
   const invalidPath = Buffer.concat([
     Buffer.from(`${root}${path.sep}invalid-`, 'utf8'),
@@ -1132,7 +1141,7 @@ test('a launcher-pinned expected identity makes server startup fail before liste
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/health`));
 });
 
-posixOnly('start.sh owns the exact server across a forced setsid fork', async (t) => {
+setsidOnly('start.sh owns the exact server across a forced setsid fork', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-start-fork-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   copyStartPreflightFixture(root);
@@ -1193,7 +1202,74 @@ posixOnly('start.sh owns the exact server across a forced setsid fork', async (t
   livePid = null;
 });
 
-posixOnly('start.sh aborts a forced-fork child when its inside-session PID handoff cannot be written', async (t) => {
+posixOnly('start.sh detaches through tools/detach-session.cjs when setsid is absent', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-start-nosetsid-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  copyStartPreflightFixture(root);
+  write(path.join(root, 'tools', 'prepare-build-info.cjs'),
+    "process.stdout.write('2.0.1+aaaaaaaaaaaaaaaa\\n');\n");
+  write(path.join(root, 'server.js'), `
+    const http = require('http');
+    http.createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({
+        pid: process.pid, capabilityAuth: true,
+        buildId: '2.0.1+aaaaaaaaaaaaaaaa', buildIdentityReady: true,
+      }));
+    }).listen(Number(process.env.PORT), '127.0.0.1');
+  `);
+  // macOS has no setsid at all. On Linux, hide it: a PATH of links to every
+  // other command, so start.sh must take the same fallback a Mac takes.
+  let searchPath = process.env.PATH;
+  if (HOST_SETSID) {
+    const bin = path.join(root, 'path-without-setsid');
+    fs.mkdirSync(bin);
+    for (const dir of process.env.PATH.split(path.delimiter)) {
+      let names = [];
+      try { names = fs.readdirSync(dir); } catch { continue; }
+      for (const name of names) {
+        if (name === 'setsid' || fs.existsSync(path.join(bin, name))) continue;
+        try { fs.symlinkSync(path.join(dir, name), path.join(bin, name)); } catch {}
+      }
+    }
+    searchPath = bin;
+  }
+  assert.equal(spawnSync('sh', ['-c', 'command -v setsid'], { env: isolatedEnv({ PATH: searchPath }) }).status, 1,
+    'the fixture PATH must not provide setsid');
+  const port = await reservePort();
+  let livePid = null;
+  t.after(() => { if (livePid) { try { process.kill(-livePid, 'SIGKILL'); } catch {} } });
+  const child = spawn('bash', [path.join(root, 'start.sh')], {
+    cwd: root,
+    env: isolatedEnv({ PORT: String(port), RELAYBRIDGE_PORT: String(port), PATH: searchPath }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  child.stderr.on('data', (chunk) => { output += chunk; });
+  const code = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
+  assert.equal(code, 0, output);
+  assert.match(output, /healthy at http:\/\/127\.0\.0\.1:/);
+  const health = await (await fetch(`http://127.0.0.1:${port}/api/health`)).json();
+  livePid = health.pid;
+  assert.equal(Number(fs.readFileSync(path.join(root, `.bridge.${port}.pid`), 'utf8').trim()), health.pid,
+    'pidfile must contain the session-leader server PID');
+  const ps = (field) => spawnSync('ps', ['-o', `${field}=`, '-p', String(health.pid)], { encoding: 'utf8' }).stdout.trim();
+  assert.equal(ps('pgid'), String(health.pid), 'the server must lead its own process group');
+  assert.match(ps('stat'), /s/, 'the server must lead its own session');
+  const launcher = spawnSync('ps', ['-o', 'command=', '-p', ps('ppid')], { encoding: 'utf8' }).stdout;
+  assert.match(launcher, /detach-session\.cjs/, 'the retained parent must be the bundled launcher');
+  process.kill(-health.pid, 'SIGTERM');
+  await waitUntil(async () => {
+    try { await fetch(`http://127.0.0.1:${port}/api/health`); return false; } catch { return true; }
+  });
+  livePid = null;
+});
+
+setsidOnly('start.sh aborts a forced-fork child when its inside-session PID handoff cannot be written', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-start-handoff-fail-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   copyStartPreflightFixture(root);
@@ -1295,7 +1371,7 @@ exit 74
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/health`));
 });
 
-posixOnly('start.sh rejects an unrelated valid session leader without signaling it', async (t) => {
+setsidOnly('start.sh rejects an unrelated valid session leader without signaling it', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-start-unrelated-session-'));
   const realSetsid = spawnSync('sh', ['-c', 'command -v setsid'], { env: isolatedEnv(), encoding: 'utf8' }).stdout.trim();
   assert.ok(realSetsid, 'test host must provide setsid');
