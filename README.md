@@ -6,11 +6,55 @@ Included API execution remains blocked until grant-only spending is enforceable;
 no keys, purchased funds, billing changes, or automatic 2% switching are enabled.
 
 
-RelayBridge is a local Windows control plane for PowerShell and AI CLIs. It gives a human browser UI, a local REST API, and an MCP server so tools such as Codex and Claude can inspect work, open safe terminal sessions, delegate bounded prompts to configured providers, run small committees, and retrieve receipts.
+RelayBridge is a local control plane for your terminal (PowerShell on Windows, your login shell on macOS and Linux) and AI CLIs. It gives a human browser UI, a local REST API, and an MCP server so tools such as Codex and Claude can inspect work, open safe terminal sessions, delegate bounded prompts to configured providers, run small committees, and retrieve receipts.
 
 RelayBridge binds to `127.0.0.1` only. Browser, REST, WebSocket, and MCP control use a generated local capability token. Provider CLIs can still make outbound requests to their own vendors.
 
 ## One-Line Install
+
+Each operating system has its own installer. Pick yours:
+
+| System | Run this | Installs to |
+| --- | --- | --- |
+| Windows 10/11 | `irm https://raw.githubusercontent.com/maximyz3d/relaybridge/main/install.ps1 \| iex` (PowerShell) | `%LOCALAPPDATA%\RelayBridge` |
+| macOS (Apple silicon or Intel) | `curl -fsSL https://raw.githubusercontent.com/maximyz3d/relaybridge/main/install.sh \| bash` (Terminal) | `~/.relaybridge` |
+| Linux (incl. WSL) | `curl -fsSL https://raw.githubusercontent.com/maximyz3d/relaybridge/main/install.sh \| bash` | `~/.relaybridge` |
+
+### macOS and Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maximyz3d/relaybridge/main/install.sh | bash
+```
+
+`install.sh` checks for Git and Node.js 20.3+ (on macOS it installs Node with
+Homebrew when Homebrew is present), clones this repository to `~/.relaybridge`,
+runs `npm ci`, starts the bridge in the background on
+`http://127.0.0.1:8787`, installs a `relaybridge` command in `~/.local/bin`, and
+opens the dashboard. Rerun the same command to update; the token, `data/`, and
+configuration stay in place. Options go after `bash -s --`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maximyz3d/relaybridge/main/install.sh | bash -s -- --port 8788 --register-mcp
+```
+
+`--dir PATH`, `--branch NAME`, `--port N`, `--register-mcp` (register the MCP
+server with Codex and Claude), `--no-start`, and `--no-browser` are supported.
+On Linux, interactive terminals need a C++ toolchain for `node-pty`
+(`sudo apt-get install -y build-essential python3` on Debian/Ubuntu); without
+it the bridge still runs with pipe-mode terminals. Debian/Ubuntu/WSL users who
+also want Node, the GitHub CLI, and the model CLIs provisioned can use
+`setup-wsl.sh` instead.
+
+Day-to-day on macOS and Linux:
+
+```bash
+~/.relaybridge/start.sh          # start in the background (health-checked)
+~/.relaybridge/start.sh --fg     # run in the foreground
+~/.relaybridge/start.sh --stop   # stop
+relaybridge status               # CLI
+```
+
+### Windows
 
 Run this in PowerShell:
 
@@ -63,17 +107,17 @@ For scripted or repeat installs, download `install.ps1` and pass parameters:
 
 ## Requirements
 
-- Windows 10/11
-- PowerShell 5.1 or PowerShell 7+
+- Windows 10/11 with PowerShell 5.1 or PowerShell 7+, **or** macOS, **or** Linux (including WSL)
 - Node.js 20.3 or newer
+- macOS/Linux: Git and curl (on macOS, `xcode-select --install` provides Git)
 - Optional: GitHub CLI only if you want to contribute to the repo
 - Optional provider CLIs: Codex, Claude, Cursor Agent, Antigravity/Gemini, GitHub Copilot CLI, Grok, Perplexity `pwm`, and Ollama
 
-RelayBridge works with only PowerShell installed, but AI delegation requires the relevant provider CLIs to be installed and logged in.
+RelayBridge works with only PowerShell (Windows) or your login shell (macOS/Linux), but AI delegation requires the relevant provider CLIs to be installed and logged in. On macOS and Linux the dashboard's PowerShell terminal opens your login shell instead.
 
 ## Start
 
-From the install folder:
+On macOS and Linux, run `~/.relaybridge/start.sh` (see above). On Windows, from the install folder:
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\RelayBridge"
@@ -671,6 +715,8 @@ npm audit --omit=dev
 POSIX installer and metadata checks:
 
 ```bash
+bash -n install.sh
+bash -n start.sh
 sh -n install-mcp.sh
 sh -n install-skill.sh
 sh -n install-chrome-mcp.sh
