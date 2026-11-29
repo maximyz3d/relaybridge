@@ -1257,10 +1257,10 @@ posixOnly('start.sh detaches through tools/detach-session.cjs when setsid is abs
   livePid = health.pid;
   assert.equal(Number(fs.readFileSync(path.join(root, `.bridge.${port}.pid`), 'utf8').trim()), health.pid,
     'pidfile must contain the session-leader server PID');
-  const ps = (field) => spawnSync('ps', ['-o', `${field}=`, '-p', String(health.pid)], { encoding: 'utf8' }).stdout.trim();
+  const ps = (field) => spawnSync('ps', ['-o', `${field}=`, '-p', String(health.pid)], { env: isolatedEnv(), encoding: 'utf8' }).stdout.trim();
   assert.equal(ps('pgid'), String(health.pid), 'the server must lead its own process group');
   assert.match(ps('stat'), /s/, 'the server must lead its own session');
-  const launcher = spawnSync('ps', ['-o', 'command=', '-p', ps('ppid')], { encoding: 'utf8' }).stdout;
+  const launcher = spawnSync('ps', ['-o', 'command=', '-p', ps('ppid')], { env: isolatedEnv(), encoding: 'utf8' }).stdout;
   assert.match(launcher, /detach-session\.cjs/, 'the retained parent must be the bundled launcher');
   process.kill(-health.pid, 'SIGTERM');
   await waitUntil(async () => {
