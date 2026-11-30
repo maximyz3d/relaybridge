@@ -1,3 +1,6 @@
+## v2.8.1 - 2026-11-30
+- #156 chore(deps): bump hono from 4.13.14 to 4.13.18
+
 ## v2.8.0 - 2026-11-30
 - #157 Run natively on macOS and Linux, with a one-line install.sh
 
