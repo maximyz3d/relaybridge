@@ -6,7 +6,7 @@ const { ENDPOINTS, API_MODEL_CAPABILITIES, WIRES, ERROR_CLASSIFICATION, validate
 const { TOOL_DEFINITIONS } = require('../lib/api-agent-tools');
 const { claudeMessage, openaiResponse } = require('./helpers/fake-provider-api');
 
-const CURRENT = ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6-astra', 'gpt-6.1-sol'];
+const CURRENT = ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6.1-sol'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 test('endpoints are fixed HTTPS production constants', () => {
@@ -25,7 +25,7 @@ test('capability table is validated, code owned and covers both providers', () =
 
 test('capability table keys are exactly the approved current and preserved legacy IDs', () => {
   assert.deepEqual(Object.keys(API_MODEL_CAPABILITIES).sort(), ['claude-haiku-4-5-20251001', 'claude-opus-5-5', 'claude-sonnet-4-5-20250929',
-    'claude-sonnet-5-5', 'gpt-5', 'gpt-5-mini', 'gpt-6-astra', 'gpt-6.1-sol']);
+    'claude-sonnet-5-5', 'gpt-5', 'gpt-5-mini', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6.1-sol']);
   for (const id of CURRENT) {
     const entry = API_MODEL_CAPABILITIES[id];
     assert.equal(entry.maxOutputTokens, 128000, id); assert.deepEqual([...entry.efforts], EFFORTS, id);

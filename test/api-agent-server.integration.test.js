@@ -20,16 +20,16 @@ function walk(dir) {
     : e.isFile() ? [path.join(dir, e.name)] : []);
 }
 
-test('production wiring constructs exactly one adapterless qualification authority', () => {
+test('production wiring constructs exactly one qualification authority, adapters only from owner attestation', () => {
   const source = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.equal(source.split('createQualificationAuthority(').length - 1, 1);
-  assert.match(source, /createQualificationAuthority\(\{ adapters: Object\.freeze\(\{\}\) \}\)/);
+  assert.match(source, /createQualificationAuthority\(\{ adapters: ownerAttestedAdapters\(process\.env\) \}\)/);
   for (const dir of ['server.js', 'mcp', 'lib']) {
     const files = dir.endsWith('.js') ? [path.join(ROOT, dir)] : walk(path.join(ROOT, dir)).filter(f => /\.(c|m)?js$/.test(f));
     for (const file of files) {
       if (file.endsWith('api-agent-qualification.js')) continue;
       const text = fs.readFileSync(file, 'utf8');
-      assert.equal(/createQualificationAuthority\(\{ adapters: (?!Object\.freeze\(\{\}\))/.test(text), false, file);
+      assert.equal(/createQualificationAuthority\(\{ adapters: (?!Object\.freeze\(\{\}\)|ownerAttestedAdapters\(process\.env\))/.test(text), false, file);
       assert.equal(/fake-provider-api|deny-egress|api-agent-(patch-)?crash-child/.test(text), false, file);
     }
   }
