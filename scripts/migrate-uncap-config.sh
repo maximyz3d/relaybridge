@@ -170,7 +170,10 @@ fi
 # Atomic replace: same filesystem as CONFIG_PATH, then rename.
 FINAL_TMP="$(mktemp "$(dirname "$CONFIG_PATH")/.cli-config.json.XXXXXX")"
 cp "$TMP_OUT" "$FINAL_TMP"
-chmod --reference="$CONFIG_PATH" "$FINAL_TMP"
+# Copy the original mode. `chmod --reference` is GNU-only; macOS (BSD) chmod
+# has no such option, so read the mode with whichever stat this host has.
+CONFIG_MODE="$(stat -c '%a' "$CONFIG_PATH" 2>/dev/null || stat -f '%Lp' "$CONFIG_PATH")"
+chmod "$CONFIG_MODE" "$FINAL_TMP"
 mv -f "$FINAL_TMP" "$CONFIG_PATH"
 FINAL_TMP=""
 echo "migrated $CONFIG_PATH (backup at $BACKUP_PATH)"

@@ -344,3 +344,45 @@ posixOnly('start.sh never trusts the shared legacy pidfile without a port inspec
   assert.equal(fs.readFileSync(path.join(tempRoot, '.bridge.pid'), 'utf8').trim(), String(legacy.pid),
     'stopping a scoped pid must preserve a different legacy hint');
 });
+
+posixOnly('node-pty spawn-helper regains its execute bit', (t) => {
+  const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-pty-helper-'));
+  t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
+  const prebuilt = path.join(pkg, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper');
+  const built = path.join(pkg, 'build', 'Release', 'spawn-helper');
+  fs.mkdirSync(path.dirname(prebuilt), { recursive: true });
+  fs.mkdirSync(path.dirname(built), { recursive: true });
+  // npm unpacks the darwin prebuild like this; a source build is already fine.
+  fs.writeFileSync(prebuilt, '#!/bin/sh\n', { mode: 0o644 });
+  fs.writeFileSync(built, '#!/bin/sh\n', { mode: 0o755 });
+  fs.chmodSync(prebuilt, 0o644);
+  fs.chmodSync(built, 0o755);
+
+  const first = P.ensurePtySpawnHelperExecutable(pkg);
+  assert.deepEqual(first.checked.sort(), [built, prebuilt].sort());
+  assert.deepEqual(first.fixed, [prebuilt]);
+  assert.deepEqual(first.failed, []);
+  assert.equal(fs.statSync(prebuilt).mode & 0o777, 0o755);
+
+  const second = P.ensurePtySpawnHelperExecutable(pkg);
+  assert.deepEqual(second.fixed, [], 'an executable helper is left alone');
+  assert.deepEqual(P.ensurePtySpawnHelperExecutable(pkg, { platform: 'win32' }).checked, [],
+    'Windows uses ConPTY and has no spawn-helper');
+});
+
+posixOnly('detach-session launcher leads a new session and keeps the parent', async (t) => {
+  const tool = path.join(__dirname, '..', 'tools', 'detach-session.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relaybridge-detach-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const report = path.join(dir, 'report');
+  const launcher = spawn(process.execPath, [tool, 'sh', '-c',
+    'ps -o pid=,ppid=,pgid=,stat= -p $$ > "$1"; exit 7', 'probe', report], {
+    env: isolatedEnv(), stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const code = await new Promise((resolve) => launcher.once('close', resolve));
+  assert.equal(code, 7, 'the launcher exits with the child status');
+  const [pid, ppid, pgid, stat] = fs.readFileSync(report, 'utf8').trim().split(/\s+/);
+  assert.equal(ppid, String(launcher.pid), 'the launcher is the direct parent');
+  assert.equal(pgid, pid, 'the child leads its own process group');
+  assert.match(stat, /s/, 'the child is a session leader');
+});

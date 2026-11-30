@@ -392,8 +392,10 @@ test('dynamic: the real stale-native and continuity fixtures keep temporary bind
     ['cooldown-reset-reconciliation.test.js', 'actual reset endpoint checks authority then coalesces probes, clears both holds and replays without quota'],
     ['project-workspace.integration.test.js', 'project chat performs durable Codex → stronger advisor → Codex → worker round trip']];
   for (const [file, name] of runs) {
+    // Same preload as `npm test`: on macOS the default /tmp is a symlink into
+    // /private, which these fixtures would otherwise record under the wrong spelling.
     // env-isolation: deliberate poisoned parent with fake values and temporary HOME
-    const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, path.join(TEST_DIR, file)],
+    const result = spawnSync(process.execPath, ['--require', path.join(TEST_DIR, 'helpers', 'canonical-tmpdir.cjs'), '--test', '--test-reporter=tap', '--test-name-pattern', `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, path.join(TEST_DIR, file)],
       { cwd: ROOT, env: poisoned, encoding: 'utf8', timeout: 110000 });
     assert.equal(result.status, 0, `${file}\n${result.stdout}\n${result.stderr}`);
     assert.match(result.stdout, /# pass [1-9]/, file);

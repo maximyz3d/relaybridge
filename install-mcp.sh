@@ -266,6 +266,10 @@ trap 'exit 143' TERM
 acquire_install_lock
 tmp_dir=$(mktemp -d "$tmp_base/relaybridge-mcp-install.XXXXXX")
 
+# Check explicitly rather than relying on `set -u`: macOS /bin/sh (bash 3.2)
+# aborts on an unset variable inside an assignment but reports status 0 to the
+# EXIT trap, which would turn this failure into a silent success.
+[ -n "${HOME:-}" ] || fail 'HOME is not set; cannot locate the Codex and Claude configuration'
 codex_home_dir=${CODEX_HOME:-$HOME/.codex}
 codex_config=$codex_home_dir/config.toml
 claude_default_config=$HOME/.claude.json

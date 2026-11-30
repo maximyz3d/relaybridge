@@ -143,7 +143,14 @@ fi
 # Background: the shell inside the new session writes its own PID before exec,
 # so the handoff remains exact even when util-linux setsid decides to fork. The
 # exec then makes that same session-leader PID the Node server process.
-command -v setsid >/dev/null 2>&1 || { echo '[RelayBridge] setsid is required for a detached start' >&2; exit 1; }
+# macOS (and minimal Linux images) ship no util-linux setsid; the bundled
+# tools/detach-session.cjs gives the same new-session, retained-parent launch
+# with the Node runtime this script already requires.
+session_tool="$ROOT/tools/detach-session.cjs"
+if ! command -v setsid >/dev/null 2>&1 && [[ ! -f "$session_tool" ]]; then
+  echo '[RelayBridge] setsid (or tools/detach-session.cjs) is required for a detached start' >&2
+  exit 1
+fi
 handoff_tmp_base="${TMPDIR:-/tmp}"
 if { [[ -n "${WSL_DISTRO_NAME:-}" ]] || grep -qi microsoft /proc/version 2>/dev/null; } &&
    [[ "$handoff_tmp_base" == /mnt || "$handoff_tmp_base" == /mnt/* ]]; then
@@ -182,6 +189,15 @@ capture_started_pid() {
   ppid="$(ps -o ppid= -p "$candidate" 2>/dev/null | tr -d '[:space:]')"
   pgid="$(ps -o pgid= -p "$candidate" 2>/dev/null | tr -d '[:space:]')"
   sid="$(ps -o sid= -p "$candidate" 2>/dev/null | tr -d '[:space:]')"
+  if [[ ! "$sid" =~ ^[0-9]+$ ]]; then
+    # BSD/macOS ps has no sid keyword (and prints its keyword list to stdout
+    # instead). Its STAT column marks a session leader with "s", which is the
+    # same fact the sid comparison below establishes.
+    sid=
+    local stat
+    stat="$(ps -o stat= -p "$candidate" 2>/dev/null | tr -d '[:space:]')"
+    [[ "$stat" == *s* ]] && sid="$candidate"
+  fi
   if [[ -z "$launcher_pid" || "$ppid" != "$launcher_pid" ||
         "$pgid" != "$candidate" || "$sid" != "$candidate" ]]; then
     return 2
@@ -246,7 +262,7 @@ trap 'launch_committed=0; exit 129' HUP
 trap 'launch_committed=0; exit 130' INT
 trap 'launch_committed=0; exit 143' TERM
 
-nohup setsid --fork --wait sh -c '
+session_script='
   handoff=$1
   nonce=$2
   node_bin=$3
@@ -254,7 +270,12 @@ nohup setsid --fork --wait sh -c '
   umask 077
   printf "%s:%s\n" "$nonce" "$$" > "$handoff" || exit 70
   exec "$node_bin" "$server_path"
-' relaybridge-session "$handoff_file" "$handoff_nonce" "$node_bin" "$ROOT/server.js" >>"$LOG" 2>>"$ERR" < /dev/null &
+'
+if command -v setsid >/dev/null 2>&1; then
+  nohup setsid --fork --wait sh -c "$session_script" relaybridge-session "$handoff_file" "$handoff_nonce" "$node_bin" "$ROOT/server.js" >>"$LOG" 2>>"$ERR" < /dev/null &
+else
+  nohup "$node_bin" "$session_tool" sh -c "$session_script" relaybridge-session "$handoff_file" "$handoff_nonce" "$node_bin" "$ROOT/server.js" >>"$LOG" 2>>"$ERR" < /dev/null &
+fi
 launcher_pid=$!
 
 handoff_status=1

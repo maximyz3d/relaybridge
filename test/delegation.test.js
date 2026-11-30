@@ -602,7 +602,8 @@ test('records remain in the normalized dedicated directory across reopen', () =>
   });
   const names = fs.readdirSync(dir);
   assert.deepEqual(names, [`${record.delegationId}.json`]);
-  assert.equal(path.dirname(path.resolve(dir, names[0])), fs.realpathSync(dir));
+  // Compare real locations: on macOS the temp root /var/... is itself a symlink to /private/var/...
+  assert.equal(fs.realpathSync(path.dirname(path.resolve(dir, names[0]))), fs.realpathSync(dir));
   assert.equal(reopened.get(record.delegationId).delegationId, record.delegationId);
   assert.equal(reopened.list()[0].delegationId, record.delegationId);
 });

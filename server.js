@@ -428,8 +428,18 @@ function isDirectory(value) {
   catch { return false; }
 }
 
+// Both spellings of a root are lexically inside it: the configured one and the
+// real location verified at startup. RelayBridge stores canonical workspaces
+// (realpath) and feeds them back here, and on macOS /var, /tmp and /etc are
+// symlinks into /private, so a root configured as /var/... must also admit
+// its own /private/var/... spelling. The canonical containment check in
+// resolveAllowedCwd still decides, against the same startup snapshot.
+function allowedRootSpellings(root) {
+  return root.canonical && root.canonical !== root.lexical ? [root.lexical, root.canonical] : [root.lexical];
+}
+
 function isInsideAllowedRoot(candidate) {
-  return isInsideRoots(candidate, ALLOWED_ROOT_SNAPSHOTS.map((root) => root.lexical));
+  return isInsideRoots(candidate, ALLOWED_ROOT_SNAPSHOTS.flatMap(allowedRootSpellings));
 }
 
 function defaultAllowedCwd() {
@@ -452,7 +462,7 @@ function resolveAllowedCwd(value, fallback) {
     throw cwdOutsideAllowedRootsError(requested, resolved);
   }
   const trustedLexicalRoots = ALLOWED_ROOT_SNAPSHOTS
-    .filter((root) => isInsideRoots(resolved, [root.lexical]))
+    .filter((root) => isInsideRoots(resolved, allowedRootSpellings(root)))
     .map(currentAllowedRootSnapshot)
     .filter(Boolean);
   if (!trustedLexicalRoots.length) {
@@ -525,7 +535,13 @@ let ptyMode = process.env.PTY_MODE || 'auto';
 if (ptyMode !== 'none') {
   try {
     pty = require('node-pty');
-    console.log('[RelayBridge] node-pty loaded â€” using real PTY mode');
+    const helper = platform.ensurePtySpawnHelperExecutable(path.dirname(require.resolve('node-pty/package.json')));
+    for (const file of helper.fixed) console.log(`[RelayBridge] made node-pty helper executable: ${file}`);
+    for (const { file, detail } of helper.failed) {
+      console.warn(`[RelayBridge] node-pty helper is not executable and could not be fixed (${file}): ${detail}`);
+      console.warn(`           terminals will fall back to pipe mode until you run: chmod +x "${file}"`);
+    }
+    console.log('[RelayBridge] node-pty loaded — using real PTY mode');
   } catch (err) {
     console.warn('[RelayBridge] node-pty unavailable, falling back to pipe mode.');
     console.warn('           ' + err.message);
@@ -4428,7 +4444,13 @@ app.get('/api/diag', diagnosticRequestLimit, trackedHandler(async (req, res) => 
   const env = buildEnv();
   const kinds = Object.keys(cfg).filter((k) => !k.startsWith('_'));
   const pairs = await Promise.all(kinds.map(async (kind) => {
-    const entry = cfg[kind];
+    let entry = cfg[kind];
+    // Off Windows the PowerShell seat opens the platform shell (see
+    // createSessionFromKind), so diagnose that shell rather than reporting a
+    // missing powershell.exe for a terminal that works.
+    if (kind === 'powershell' && process.platform !== 'win32') {
+      try { entry = { ...entry, ...platform.platformShellEntry() }; } catch { /* no usable shell: keep the configured entry */ }
+    }
     if (entry.oneshot_adapter === 'openai_chat_api') return [kind, await probeHostedReadiness(kind, entry, controller.signal)];
     // Probe the transport that actually executes. These seats run over
     // localOllamaUrl() HTTP, but their configured probe shells out to the

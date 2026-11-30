@@ -52,3 +52,25 @@ test('native finite wait checkpoints before its boundary without a reasoning tim
   assert.equal(nativeTransportState(deadline, 0, 86430000 - 25000).stopNeeded, true);
   assert.equal(nativeTransportState(null, 0), null);
 });
+
+test('BSD/macOS ps census rows parse into the same tree projection', () => {
+  const { parsePsCensus, projectCensus } = require('../lib/process-census');
+  const text = [
+    '  100     1   0:01.50 Sun Nov  1 18:33:41 2026     /opt/homebrew/bin/node server.js',
+    '  200   100   1:02.25 Sun Nov 29 09:00:00 2026     node --test test/a.test.js',
+    '  300   200   0:00.00 Sun Nov 29 09:00:01 2026     sleep 5',
+    '  400     1   0:00.10 Sun Nov 29 09:00:02 2026     unrelated',
+    'garbage line',
+  ].join('\n');
+  const parsed = parsePsCensus(text);
+  assert.equal(parsed.partial, true, 'an unparseable row marks the census partial');
+  assert.deepEqual(parsed.rows.map(row => [row.pid, row.ppid]), [[100, 1], [200, 100], [300, 200], [400, 1]]);
+  assert.equal(parsed.rows[1].cpuMs, 62250);
+  assert.equal(parsed.rows[0].birth, 'Sun Nov  1 18:33:41 2026');
+  assert.equal(parsed.rows[2].command, 'sleep 5');
+  const census = projectCensus(100, { rows: parsed.rows });
+  assert.equal(census.coverage, 'complete');
+  assert.equal(census.descendantCount, 2);
+  assert.equal(census.activeTestCount, 1);
+  assert.equal(census.cpuMs, 63750);
+});
