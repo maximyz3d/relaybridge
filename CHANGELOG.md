@@ -1,3 +1,6 @@
+## v2.8.2 - 2026-11-30
+- #155 chore(deps): bump @hono/node-server from 2.1.5 to 2.1.8
+
 ## v2.8.1 - 2026-11-30
 - #156 chore(deps): bump hono from 4.13.14 to 4.13.18
 
