@@ -1,3 +1,6 @@
+## v2.8.0 - 2026-11-30
+- #157 Run natively on macOS and Linux, with a one-line install.sh
+
 ## v2.7.0 - 2026-11-30
 - #158 feat(credit): owner-attested included API credit dispatch
 
