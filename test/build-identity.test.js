@@ -1234,8 +1234,10 @@ posixOnly('start.sh detaches through tools/detach-session.cjs when setsid is abs
     }
     searchPath = bin;
   }
-  assert.equal(spawnSync('sh', ['-c', 'command -v setsid'], { env: isolatedEnv({ PATH: searchPath }) }).status, 1,
-    'the fixture PATH must not provide setsid');
+  // `command -v` exits 1 in bash (macOS sh) but 127 in dash (Ubuntu sh).
+  const probe = spawnSync('sh', ['-c', 'command -v setsid'], { env: isolatedEnv({ PATH: searchPath }), encoding: 'utf8' });
+  assert.ok(Number.isInteger(probe.status) && probe.status !== 0 && !probe.stdout.trim(),
+    `the fixture PATH must not provide setsid (status ${probe.status}, ${probe.stdout.trim()})`);
   const port = await reservePort();
   let livePid = null;
   t.after(() => { if (livePid) { try { process.kill(-livePid, 'SIGKILL'); } catch {} } });
