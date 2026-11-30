@@ -2,9 +2,10 @@
 
 Organization/project selection and explicit subscription fallback are documented in
 [ACCOUNT-ROUTING.md](ACCOUNT-ROUTING.md). Use `relaybridge profiles` or MCP profile tools.
-Included API execution remains blocked until grant-only spending is enforceable;
-no keys, purchased funds, billing changes, or automatic 2% switching are enabled.
-The one exception is the explicit, supervised
+Included API execution is blocked by default because grant-only spending is not
+provider-enforceable. The owner can lift that block with an explicit
+[owner attestation](#owner-attested-included-credit) in the bridge environment.
+Separately, there is the explicit, supervised is the explicit, supervised
 [owner-authorized prepaid](#owner-authorized-prepaid-openai-only) route for a
 single OpenAI profile, and the separate supervised
 [owner-authorized promotional](#owner-authorized-promotional-claude-only) route
@@ -12,11 +13,46 @@ for a single Claude profile. Neither changes `included_api_credit` or claims
 grant-only funding.
 
 
-**Automatic switching is not active in this build.** The bridge records the
-requested policy, exposes readiness, and rejects unqualified credit routes.
-There is no qualified provider-enforced grant-only funding adapter. Saving an
-API key or linking an organization does not remove this blocker. Existing
+**Without owner attestation, automatic switching is not active.** The bridge
+records the requested policy, exposes readiness, and rejects unqualified credit
+routes. There is no provider-enforced grant-only funding adapter. Saving an
+API key or linking an organization alone does not remove this blocker. Existing
 subscription admission and continuity settings remain unchanged.
+
+## Owner-attested included credit
+
+Neither provider can prove that only the included monthly grant is spent. Both
+do refuse requests once it is used up when the linked organization has **no
+purchased balance and auto-reload off**. If you keep your organization that
+way, you can attest to it and let the bridge spend the included credit until
+the provider refuses:
+
+```bash
+# ~/.config/relaybridge/credit.env (mode 0600), loaded by the systemd unit
+RELAYBRIDGE_ANTHROPIC_CREDIT_API_KEY=<key from the linked Console organization>
+RELAYBRIDGE_INCLUDED_CREDIT_OWNER_ATTESTED=claude      # or: claude,openai
+```
+
+Only the bridge environment, read once at startup, can opt in; HTTP, MCP,
+settings and request bodies still cannot. Each listed provider gets a
+qualification adapter (`lib/owner-attested-credit.js`, qualification id
+`owner_attested:<provider>:<credit period start>`), and the existing
+`included_api_credit` pipeline runs unchanged:
+
+- Explicit one-shots: `funding: { route: "included_api_credit", profileId, fallback: "none" | "subscription" }`
+  (CLI: `relaybridge ask ... --funding-route included_api_credit`). They run
+  the read-only API agent on a mapped API model (for example `claude-sonnet-5-5`).
+- Unified runs switch to a listed API entry at the 2% subscription threshold,
+  and a provider funding-exhausted result releases the subscription reserve.
+- A funding profile with `credentialRef` and the current `creditPeriod` is
+  still required; outside the period the route is `grant_expired`.
+
+`allocated_credit_status` reports `mode: owner_attested`,
+`fundingVerification: owner_attested` and `dispatchAllowed` per provider.
+Limitations: this is the owner's statement, not billing isolation. Purchased
+balance or auto-reload in the organization would be charged; spend by other
+clients or keys is not seen. OpenAI's grant still excludes Codex, so OpenAI
+credit runs only the Responses API agent, never the Codex CLI.
 
 ## Requested order
 

@@ -25,6 +25,7 @@ const { createSubscriptionUsage } = require('./lib/subscription-usage');
 const { allocatedCreditStatus, createCreditPreferences, assertNoAllocatedCreditDispatch, CREDIT_SECRET_NAMES } = require('./lib/allocated-credit');
 const { createFundingProfiles } = require('./lib/funding-profiles');
 const { createQualificationAuthority } = require('./lib/api-agent-qualification');
+const { ownerAttestedAdapters, ownerAttestedProviders } = require('./lib/owner-attested-credit');
 const { createPrepaidAuthority, summarize: summarizePrepaidAuthorization } = require('./lib/prepaid-authorization');
 const { createPromotionalAuthority, summarize: summarizePromotionalAuthorization } = require('./lib/promotional-authorization');
 const { createCheckpointStore } = require('./lib/api-agent-checkpoint');
@@ -35,7 +36,7 @@ const { WRITE_BOUNDARY: API_WRITE_BOUNDARY, READ_ONLY_BOUNDARY: API_READ_ONLY_BO
 const { assertCanonicalFunding, resolveFundingRoute, assertFundingSubscriptionAdmission, assertNoInternalFields, isApiDecision } = require('./lib/funding-routing');
 const { createContinuity, workspacesOverlap } = require('./lib/continuity');
 const { createUnifiedRuns } = require('./lib/unified-run');
-const { resolveApiModel } = require('./lib/api-agent-wire');
+const { resolveApiModel, apiModelForSeatAlias } = require('./lib/api-agent-wire');
 const { createProgressAssessor } = require('./lib/progress-assessor');
 const { parseCodexRateLimits, parseClaudeStreamRateLimit, parseClaudeStatuslineUsage, readCodexRateLimits, readClaudeNativeUsage } = require('./lib/native-usage');
 const { refreshClaudeUsageViaPty } = require('./lib/claude-usage-probe');
@@ -5022,7 +5023,8 @@ async function executeOneShot(body, res, privateContext = null) {
           catch (error) { throw Object.assign(new Error('Workspace identity changed.'), { code: 'cwd_identity_changed', cause: error }); }
         } }) });
     try {
-      await dispatcher.runApiAgentOneShot({ kind, route: apiRoute, prompt: preparedPrompt.text, model: execution.model,
+      // A CLI seat names models by alias (sonnet/opus/haiku); the API agent needs the concrete API model ID.
+      await dispatcher.runApiAgentOneShot({ kind, route: apiRoute, prompt: preparedPrompt.text, model: apiModelForSeatAlias(apiProvider, execution.model),
         effort: requestedEffort ?? null, releaseAdmission: ownedRelease, ...(apiWriter ? { runId: apiWriter.checkpointRunId } : {}),
         // Before every turn: any profile, account, credential, period or
         // prepaid permit change (edit, deletion, revocation, expiry) stops the
@@ -6982,11 +6984,13 @@ function filterCandidatesByQuotaCooldown(candidates = [], explicit = null, cooli
 const subscriptionUsage = createSubscriptionUsage({ dataDir: path.join(DATA_DIR, 'usage') });
 const creditPreferences = createCreditPreferences({ dataDir: path.join(DATA_DIR, 'allocated-credit') });
 const fundingProfiles = createFundingProfiles({ dataDir: DATA_DIR });
-// The only qualification authority. It has no adapters, so no provider is
-// qualified, the reserved API credential is never read for qualification and
-// included API credit is never admitted. Nothing in env, settings, HTTP or MCP
-// can add an adapter or supply a qualification.
-const apiQualificationAuthority = createQualificationAuthority({ adapters: Object.freeze({}) });
+// The only qualification authority. Its adapters come solely from the owner's
+// RELAYBRIDGE_INCLUDED_CREDIT_OWNER_ATTESTED setting in the bridge environment,
+// read once here (lib/owner-attested-credit.js). Unset, it has no adapters and
+// included API credit is never admitted. Settings, HTTP and MCP cannot add an
+// adapter or supply a qualification.
+const OWNER_ATTESTED_PROVIDERS = ownerAttestedProviders(process.env);
+const apiQualificationAuthority = createQualificationAuthority({ adapters: ownerAttestedAdapters(process.env) });
 // The only prepaid authority: the owner's private permit at a fixed path in
 // DATA_DIR, re-read on every resolve. Nothing here writes or renews it.
 const prepaidAuthority = createPrepaidAuthority({ dataDir: DATA_DIR });
@@ -7552,7 +7556,7 @@ function promotionalAuthorizationStatus(profiles) {
 }
 function creditStatus(preference) {
   const profiles = fundingProfiles.snapshot();
-  return allocatedCreditStatus(process.env, preference, profiles, prepaidAuthorizationStatus(profiles), promotionalAuthorizationStatus(profiles));
+  return allocatedCreditStatus(process.env, preference, profiles, prepaidAuthorizationStatus(profiles), promotionalAuthorizationStatus(profiles), OWNER_ATTESTED_PROVIDERS);
 }
 app.get('/api/allocated-credit', (_req, res) => res.json(creditStatus(creditPreferences.get())));
 app.put('/api/settings/allocated-credit', (req, res) => {

@@ -154,10 +154,10 @@ const noSentinel = (bridge) => {
   for (const file of walk(path.join(bridge.root, 'data'))) assert.equal(fs.readFileSync(file, 'utf8').includes(SENTINEL), false, file);
 };
 
-test('production server.js still constructs only the adapterless qualification authority', () => {
+test('production server.js constructs only the owner-attested qualification authority', () => {
   const source = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.equal(source.split('createQualificationAuthority(').length - 1, 1);
-  assert.match(source, /createQualificationAuthority\(\{ adapters: Object\.freeze\(\{\}\) \}\)/);
+  assert.match(source, /createQualificationAuthority\(\{ adapters: ownerAttestedAdapters\(process\.env\) \}\)/);
   assert.doesNotMatch(source, /test-fake-preload|TEST FAKE/);
 });
 
