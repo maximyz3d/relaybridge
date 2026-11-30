@@ -1,3 +1,6 @@
+## v2.7.0 - 2026-11-30
+- #158 feat(credit): owner-attested included API credit dispatch
+
 ## v2.6.1 - 2026-11-09
 - #154 feat(credits): local spend ledger and fail-closed credit fallback for included/prepaid API credits
 
